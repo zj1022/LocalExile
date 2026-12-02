@@ -712,7 +712,8 @@ public static class AtlasFeature
             AtlasProgress.FullMessage(completed, bonusCompleted, stones, tangle, cleansing, AtlasProgress.ScryPairs(data),
                 witnessedAreas: witnessed,
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
-                shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null));
+                shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null,
+                extraRevealedRows: ExtraRevealedRows(player)));
         // The presets in the player batch were built before the budget above changed: send them again so the tree's
         // counter follows on this login.
         if (pointsChanged)
@@ -1712,8 +1713,60 @@ public static class AtlasFeature
         await Send(player, AtlasProgress.FullMessage(completed, bonusCompleted, stones, tangle, cleansing, AtlasProgress.ScryPairs(data),
                 witnessedAreas: witnessed,
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
-                shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null),
+                shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null,
+                extraRevealedRows: ExtraRevealedRows(player)),
             $"0x01a3 Atlas voidstones 0x{stones:X2} ({slots.Count} socketed), tangle {tangle}, cleansing {cleansing}, {completed.Count} completed, {bonusCompleted.Count} bonus, {witnessed.Count} witnessed, lines {memoryLines.Count}, shaped {shapedRegions.Count}");
+    }
+
+    static HashSet<int>? ExtraRevealedRows(Player player)
+    {
+        if (AtlasProgress.WatchstoneSlotNodes.Count == 0) return null;
+        var lqfs = player.Character.LeagueQuestFlags;
+        var catalog = ItemsFor(player);
+        bool CarriesAny(params string[] ids)
+        {
+            var items = ItemsOf(player);
+            foreach (byte row in new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory })
+                foreach (var entry in items.Items(row))
+                    if (catalog.ByHash(entry.Item.TypeHash) is { } type && ids.Contains(type.Id, StringComparer.Ordinal))
+                        return true;
+            return false;
+        }
+        bool revealMaven = lqfs.Contains(MavenWitnessing.LqfMavenWritUnlocked)
+            || lqfs.Contains(1075) // MavenBossUnlocked
+            || lqfs.Contains(885)  // MavenBossComplete
+            || lqfs.Contains(219)  // PrimordialWatchstoneUnlocked Maven
+            || CarriesAny(MavenWitnessing.MavenWritId);
+        bool revealElder = lqfs.Contains(220); // PrimordialWatchstoneUnlocked UberElder
+        bool revealEldritch = player.Character.HasQuestFlag(EldritchInfluence.QfHaveTangleKey2)
+            || player.Character.HasQuestFlag(EldritchInfluence.QfHaveCleansingKey2)
+            || lqfs.Contains(EldritchInfluence.LqfTangleMiniBossDefeated)
+            || lqfs.Contains(EldritchInfluence.LqfCleansingFireMiniBossDefeated)
+            || lqfs.Contains(EldritchInfluence.LqfTangleBossDefeated)
+            || lqfs.Contains(EldritchInfluence.LqfCleansingFireBossDefeated)
+            || lqfs.Contains(EldritchInfluence.LqfTangleWatchstone)
+            || lqfs.Contains(EldritchInfluence.LqfCleansingFireWatchstone)
+            || lqfs.Contains(EldritchInfluence.LqfEldritchVoidstoneSlot2)
+            || CarriesAny(
+                EldritchInfluence.QuestScreamingInvitationId,
+                EldritchInfluence.TradeScreamingInvitationId,
+                EldritchInfluence.QuestIncandescentInvitationId,
+                EldritchInfluence.TradeIncandescentInvitationId);
+        bool revealOriginator = lqfs.Contains(709); // PrimordialWatchstoneUnlocked Originator
+        HashSet<int>? rows = null;
+        foreach (var slotNode in AtlasProgress.WatchstoneSlotNodes)
+        {
+            bool reveal = slotNode.Slot switch
+            {
+                0 => revealMaven,
+                1 => revealElder,
+                2 => revealEldritch,
+                3 => revealOriginator,
+                _ => false,
+            };
+            if (reveal) (rows ??= []).Add(slotNode.Row);
+        }
+        return rows;
     }
 
     /// <summary>Stones actually in shared AtlasUpgrades1, not the save (a missing item still left the old 4-slot mask and
