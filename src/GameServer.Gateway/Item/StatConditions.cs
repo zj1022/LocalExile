@@ -323,7 +323,7 @@ public static class StatConditions
         if (TryRecentCast(statId, out _, out _)) return Trim(statId, cast.Index, cast.Index + cast.Length);
         var eightSecond = RecentEightSecondsId.Match(statId);
         if (eightSecond.Success) return Trim(statId, eightSecond.Index, eightSecond.Index + eightSecond.Length);
-        foreach (var expression in new[] { RecentCountThreshold, RecentAmountId })
+        foreach (var expression in new[] { RecentCountThreshold, RecentManaSpentThreshold, RecentAmountId })
         {
             var match = expression.Match(statId);
             if (match.Success) return Trim(statId, match.Index, match.Index + match.Length);
@@ -533,6 +533,8 @@ public static class StatConditions
 
     static IReadOnlyList<string> FoldAllFromPlain(string statId, Func<string, bool> exists, string? plainName)
     {
+        if (statId == "mana_cost_+%_per_200_mana_spent_recently")
+            return exists("base_cost_+%") ? ["base_cost_+%"] : [];
         if (statId == AllResistancesPerActiveNonVaalMinion)
             return [.. new[] { "base_resist_all_elements_%", "base_chaos_damage_resistance_%" }.Where(exists)];
         if (statId == GlobalDefencesPerActiveNonVaalMinion)
@@ -885,6 +887,13 @@ public static class StatConditions
             return subject => hasMinimum && subject.Amounts is { } counts && counts.TryGetValue(KilledEnemy, out long kills)
                 ? kills >= minimum ? State.Holds : State.Fails : State.NotModelled;
         }
+        var manaThreshold = RecentManaSpentThreshold.Match(statId);
+        if (manaThreshold.Success)
+        {
+            bool hasMinimum = long.TryParse(manaThreshold.Groups["n"].Value, out long minimum);
+            return subject => hasMinimum && subject.Amounts is { } counts && counts.TryGetValue(SpentMana, out long spent)
+                ? spent >= minimum ? State.Holds : State.Fails : State.NotModelled;
+        }
         if (statId.Contains(DualWield, StringComparison.Ordinal))
             return static subject => subject.DualWield is bool d ? (d ? State.Holds : State.Fails) : State.NotModelled;
         if (statId.Contains(WieldingShield, StringComparison.Ordinal) ||
@@ -977,6 +986,9 @@ public static class StatConditions
     static readonly System.Text.RegularExpressions.Regex RecentCountThreshold =
         new(@"_if_(?:you_have_)?killed_at_least_(?<n>\d+)_enemies_recently$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
+    static readonly System.Text.RegularExpressions.Regex RecentManaSpentThreshold =
+        new(@"_if_(?:you_have_)?(?:spent_at_least_)?(?<n>\d+)_mana_spent_recently$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     static readonly System.Text.RegularExpressions.Regex EquipmentPropertyThresholdId =
         new(@"_if_(?<slot>shield)_has_(?<n>\d+)%_(?<property>block_chance)$", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex EquipmentThresholdId =
@@ -1028,6 +1040,11 @@ public static class StatConditions
         {
             if (!int.TryParse(match.Groups["cap"].Value, out int maximum)) return false;
             cap = maximum;
+        }
+        else if (id == "spell_damage_+%_per_200_mana_spent_recently")
+        {
+            // Indigon caps its Spell Damage bonus at 2000% even though the stat id carries no _up_to_ suffix.
+            cap = 2000;
         }
         key = match.Groups["event"].Value switch
         {

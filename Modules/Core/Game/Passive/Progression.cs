@@ -460,7 +460,8 @@ public static partial class Game
                 .Select(a => a.EffectId).Append("Vulnerability"));
         var measured = player.RecentEvents.Amounts(conditionNow);
         measured.TryAdd(StatConditions.KilledEnemy, 0);
-        measured.TryAdd(StatConditions.SpentMana, 0);
+        measured[StatConditions.SpentMana] = player.RecentEvents.Amount(StatConditions.SpentMana,
+            Math.Max(conditionNow, ResourceEffectsTime(player)));
         measured.TryAdd(StatConditions.UsedWarcry, 0);
         measured[StatConditions.ActiveNonVaalSkillMinionCount] =
             ActiveNonVaalSkillMinionCountLocked(player, conditionNow);

@@ -77,6 +77,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Blast object tracking, conditional source_onslaught pool refreshes, solved-equipment weapon conditions (including
   Varunastra axe identity), fixed white-socket Chromatic guards, and peer/return portal arrival checks resolve.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
+- Per-200 recent Mana spent stats (Indigon spell damage up to 2000% and skill cost, Arcane Capacitor up to 50%,
+  generic damage, and 200-mana curse effect) scale from the rolling 4-second Mana spent total.
 - Item-granted triggers and active skills (`RainOfArrowsTriggered`, `ToxicRainTriggered`, `VoidShot`,
   `TentacleSmash`, `GlimpseOfEternity`, `ElementalWarding`, `StalkingPustule`, `DeathWish`,
   `FieryImpactHeistMaceImplicit`, `ThirstForBlood`) execute with native cooldowns, costs/reservations, and buffs.
