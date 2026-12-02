@@ -373,6 +373,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The combined object-types format retains the stationary collision footprints and models alongside Life data.
   Explicit false, native defaults, missing inheritance and the Player veto have focused extraction and Core tests.
   The ordinary corpse path requires zero Life; a life-1 boss stage remains alive, with sinking handled independently.
+  Ordinary hostile corpses retire after 60 seconds with S→C `0x02bd`, leaving scripted, hidden, and minion bodies.
   Six integrated native cases at source `dbfe717`, recorded by `53edc77`, cover ordinary alive/dead, Raised Zombie
   false, Hillock life 1, sinking and an owned Spectral Wolf forced false by that source's separate summon runtime.
   This branch preserves the ordinary flag math and fields; it has no independent native pass or owned-actor runtime.

@@ -1872,6 +1872,7 @@ public static partial class Game
     {
         MonsterAiPlan plan;
         await ExpireSummonedMonsters(player);
+        await ExpireOrdinaryCorpses(player);
         await MonsterTrapsTick(player);
         await MonsterMarkersTick(player);
         await HostileGroundsTick(player);

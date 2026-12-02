@@ -181,4 +181,41 @@ public static partial class Game
         return expired.Length == 0 ? Task.CompletedTask
             : RetireSummonedMonsters(player, expired, "expires");
     }
+
+    /// <summary>Ordinary dead monsters leave the area once their corpse lifetime expires (~60 s), preventing
+    /// Simulacrum and other multi-wave encounters from accumulating unbounded bodies on screen.</summary>
+    internal static async Task ExpireOrdinaryCorpses(Player player)
+    {
+        var dead = player.Area.SyncDeadMonsters();
+        if (dead.Count == 0) return;
+        double now = AreaTime(player);
+        List<(uint Id, SpawnedMonster Monster)>? expired = null;
+        for (int i = 0; i < dead.Count; i++)
+        {
+            var (id, m) = dead[i];
+            if (double.IsNaN(m.CorpseExpiresAt) || m.CorpseExpiresAt > now) continue;
+            if (!IsExpirableOrdinaryCorpse(player, m))
+            {
+                m.CorpseExpiresAt = double.NaN;
+                continue;
+            }
+            (expired ??= []).Add((id, m));
+        }
+        if (expired is null) return;
+        var world = player.Instance?.World;
+        var removed = new List<(uint Id, SpawnedMonster Monster)>(expired.Count);
+        foreach (var (id, m) in expired)
+        {
+            if (!player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
+            if (!IsExpirableOrdinaryCorpse(player, m)) continue;
+            m.CorpseConsumed = true;
+            player.Area.Monsters.Remove(id);
+            world?.MonsterOrigins.TryRemove(id, out _);
+            player.ReleaseCorpseBody(id, m);
+            foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
+            removed.Add((id, m));
+        }
+        foreach (var (id, m) in removed)
+            await SendWorldRemoval(player, id, $"0x02bd ordinary corpse 0x{id:x} ({m.Label}) expired");
+    }
 }

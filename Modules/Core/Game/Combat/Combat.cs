@@ -6915,8 +6915,34 @@ public static partial class Game
     // Differs from GGG: its 0x2b2 comes 4 or 5 frames after a 150 ms death, 0 after one without the event and 54 or 55
     // after Hillock's 1833 ms, by its own world's count of the clip; ours counts as the client does and sends it a frame
     // after that (5, 0 and 56 frames).
+    /// <summary>Seconds an ordinary hostile corpse stays on the ground before retiring with S→C 0x02bd.</summary>
+    public const double OrdinaryCorpseLifetimeSeconds = 60.0;
+
+    static bool IsExpirableOrdinaryCorpse(Player player, SpawnedMonster m)
+    {
+        if (!m.Dead || m.Life > 0 || m.CorpseConsumed || m.WorldHidden || m.Scripted
+            || !m.Hostile || m.OwnerId is not null || m.AlliedMinion || m.AlliedFighter
+            || m.IsAlliedCompanion || m.CreatedAsCorpse || m.Threshold is not null || m.OnNonLethalZero is not null)
+            return false;
+        if (m.Variety is { } variety)
+        {
+            string area = player.Layout.Id;
+            bool maelstromFirst = area == BossForms.MaelstromArea && variety.Id == BossForms.MaelstromFirst;
+            if (maelstromFirst || QuestsOf(player).SecondForm(area, variety.Id) is not null)
+                return false;
+        }
+        return true;
+    }
+
+    static void ScheduleOrdinaryCorpseExpiry(Player player, SpawnedMonster m)
+    {
+        if (!double.IsNaN(m.CorpseExpiresAt) || !IsExpirableOrdinaryCorpse(player, m)) return;
+        m.CorpseExpiresAt = AreaTime(player) + OrdinaryCorpseLifetimeSeconds;
+    }
+
     public static void StopCorpseBlocking(Player player, uint id, SpawnedMonster m)
     {
+        ScheduleOrdinaryCorpseExpiry(player, m);
         RememberCursedCorpse(player, id, m);
         bool kept = KeepCorpseLocked(player, id, m);
         if (!kept)
