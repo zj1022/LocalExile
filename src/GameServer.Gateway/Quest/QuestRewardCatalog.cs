@@ -171,6 +171,18 @@ public sealed class QuestRewardCatalog
         if (flags.Count > 0) CharacterSaves.ChangeQuestFlags(character, flags, true);
     }
 
+    /// <summary>Claims a Gold quest reward directly into the account's gold balance and records the offer as taken
+    /// in one save transaction. Returns the updated gold balance, or null when already taken.</summary>
+    public static uint? ClaimGold(string character, string? takenFlag, QuestItemFlags? quest,
+        PlayerInventories inventory, Item reward, AccountStash stash,
+        int? leagueFlag = null, AccountStash? leagueFlags = null, bool reclaimable = false) => Saves.Atomically<uint?>(() =>
+    {
+        var saved = (CharacterSaves.Load(character)?.QuestFlags ?? []).ToHashSet();
+        if (IsOfferTaken(saved, takenFlag, quest, inventory, reward, leagueFlag, leagueFlags, reclaimable)) return null;
+        RecordOfferTaken(character, saved, takenFlag, quest, leagueFlag, leagueFlags);
+        return stash.AddGold(reward.StackSize);
+    });
+
     /// <summary>Puts the reward into an admitted carried grid and records the offer as taken (its taken flag, or the quest item's
     /// pickup flags: an Act 1 book's a1q7-HaveRewardBook), in one save transaction. Null (nothing changes) when it is taken
     /// already or does not fit. With <paramref name="leagueFlag"/> (an <see cref="Offer.TakenLeagueFlag"/>) and the account's
