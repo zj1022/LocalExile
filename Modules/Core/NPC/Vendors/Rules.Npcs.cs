@@ -31,9 +31,21 @@ static partial class VendorsRules
         var catalog = QuestRewardCatalog.Load(hardMode: LeagueFor(player).HardMode, supportGems: LeagueFor(player).Rules.SupportGemRewards);
         if (catalog.Find(offer) is not { } data) return;
         var items = ItemsOf(player);
-        var quest = ItemsFor(player).ByHash(reward.TypeHash)?.Quest;
+        var rewardType = ItemsFor(player).ByHash(reward.TypeHash);
+        var quest = rewardType?.Quest;
         bool expandedAllowed = ExpandedInventoryGranted(player);
         var leagueStash = data.TakenLeagueFlag is null ? null : PersonalStashOf(player);
+        if (rewardType?.Class == ItemDrops.GoldClass)
+        {
+            var stash = PersonalStashOf(player);
+            uint? total = QuestRewardCatalog.ClaimGold(CharacterName(player), data.TakenFlag, quest, items, reward, stash,
+                data.TakenLeagueFlag, leagueStash, data.Reclaimable);
+            if (total is null) return;
+            await Send(player, InstanceEntities.Gold(total.Value),
+                $"0x02aa gold: {total.Value} (+{reward.StackSize}, quest reward offer {offer})");
+            await FinishClaimedNpcReward(player, offer, data, quest);
+            return;
+        }
         if (x is byte px && y is byte py)
         {
             if (LevelTooLow(player, row, reward) is { } low) { await player.Commands!.Reply(low); return; }

@@ -32,19 +32,28 @@ public static class AtlasProgress
         public int Region { get; init; } = -1;
     }
 
+    /// <summary>Non-map Voidstone socket node on the Atlas (<c>AtlasNode.VoidstoneSlot</c> 0..3) that bridges the
+    /// corner pinnacle boss citadels and clears their corner fog in S→C 0x01a3's first mask (+0xd030).</summary>
+    public readonly record struct WatchstoneSlotNode(int Row, int Slot, IReadOnlyList<int> Connections);
+
     const string CompletedKey = "completed", BonusKey = "atlas.bonusCompleted", ScryKeyPrefix = "atlas.scry.";
 
     /// <summary>The masks' rows: the client reads 22 bytes and keeps rows below 170 (the Atlas's maps; later rows are
     /// RandomContent nodes).</summary>
     const int MaskRows = 170, MaskBytes = 22;
 
-    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea) Loaded = default!;
+    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea,
+        IReadOnlyList<WatchstoneSlotNode> WatchstoneSlots) Loaded = default!;
 
     public static IReadOnlyList<Node> Maps => Loaded.Maps;
 
     /// <summary>Every AtlasNode row the client draws (NotOnAtlas false, row &lt; 170), including voidstone
-    /// sockets and pinnacle bosses. The first 0x1a3 mask uses this so the bottom citadels stay on screen.</summary>
+    /// sockets and pinnacle bosses.</summary>
     public static IReadOnlySet<int> OnAtlasRows => Loaded.OnAtlas;
+
+    /// <summary>The four Watchstone socket nodes (rows 136–139, <c>VoidstoneSlot</c> 0..3) whose bits in the first
+    /// 0x01a3 mask uncover the corner Voidstone sockets and their linked pinnacle boss citadels.</summary>
+    public static IReadOnlyList<WatchstoneSlotNode> WatchstoneSlotNodes => Loaded.WatchstoneSlots ?? [];
 
     public static Node? Find(string idOrName) => Maps.FirstOrDefault(n =>
         n.Id.Equals(idOrName, StringComparison.OrdinalIgnoreCase) || n.Name.Equals(idOrName, StringComparison.OrdinalIgnoreCase));
@@ -305,14 +314,33 @@ public static class AtlasProgress
         IReadOnlyList<(ushort From, ushort To)>? scryPairs = null,
         IReadOnlyCollection<ushort>? witnessedAreas = null,
         IReadOnlyList<MemoryLineWire>? memoryLines = null,
-        IReadOnlyList<ShapedRegionWire>? shapedRegions = null)
+        IReadOnlyList<ShapedRegionWire>? shapedRegions = null,
+        IReadOnlySet<int>? extraRevealedRows = null)
     {
         var revealed = new byte[MaskBytes];
         var done = new byte[MaskBytes];
+        HashSet<int>? completedRows = null;
         foreach (var node in Maps)
         {
-            if (completed.Contains(node.Id)) SetBit(revealed, node.Row);
+            if (completed.Contains(node.Id))
+            {
+                SetBit(revealed, node.Row);
+                (completedRows ??= []).Add(node.Row);
+            }
             if (bonusCompleted.Contains(node.Id)) SetBit(done, node.Row);
+        }
+        foreach (var slotNode in WatchstoneSlotNodes)
+        {
+            int regionBit = RegionBit(slotNode.Slot);
+            bool socketed = (uint)regionBit < 4 && (voidstones & (1 << regionBit)) != 0;
+            bool adjacentCompleted = completedRows is not null && slotNode.Connections.Any(completedRows.Contains);
+            if (socketed || adjacentCompleted || extraRevealedRows?.Contains(slotNode.Row) == true)
+                SetBit(revealed, slotNode.Row);
+        }
+        if (extraRevealedRows is not null)
+        {
+            foreach (int row in extraRevealedRows)
+                SetBit(revealed, row);
         }
         byte sections = 0x03;
         if (witnessedAreas is not null) sections |= 0x04;
@@ -427,10 +455,11 @@ public static class AtlasProgress
         [0x01, 0xa4, (byte)(node.Hash16 >> 8), (byte)node.Hash16, tangleCount, cleansingCount,
             (byte)((bonus ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
 
-    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea) Load(string folder)
+    static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea,
+        IReadOnlyList<WatchstoneSlotNode> WatchstoneSlots) Load(string folder)
     {
         if (!ClientTables.Has("AtlasNode") || !ClientTables.Has("WorldAreas"))
-            return ([], new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal));
+            return ([], new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal), []);
         var areaRows = new List<(string Id, string Name, ushort Hash16, int[] Bosses, int AreaLevel)>();
         var a = ClientTables.Table("WorldAreas");
         foreach (var row in a)
@@ -448,6 +477,7 @@ public static class AtlasProgress
                 if (i >= 0 && i < areaRows.Count) cur.Areas.Add(i);
         }
         var onAtlas = new HashSet<int>();
+        var watchstoneSlots = new List<WatchstoneSlotNode>();
         var nTable = ClientTables.Table("AtlasNode");
         {
             int index = 0;
@@ -458,6 +488,8 @@ public static class AtlasProgress
                 if (r >= MaskRows) continue;
                 if (!row.Bool("NotOnAtlas")) onAtlas.Add(r);
                 if (row.Bool("NotOnAtlas")) continue;
+                if (row.IntOrNull("VoidstoneSlot") is int voidstoneSlot and >= 0 and < 4)
+                    watchstoneSlots.Add(new(r, voidstoneSlot, row.Ints("Connections")));
                 bool map = row.Bool("IsNormalMap") || row.Bool("IsUniqueMap");
                 int[] rowAreas = [.. new[] { "Area1", "Area2" }
                     .Select(c => row.IntOrNull(c) ?? -1)
@@ -542,6 +574,6 @@ public static class AtlasProgress
         foreach (var node in maps)
             foreach (string areaId in node.Areas)
                 byArea.TryAdd(areaId, node);
-        return (maps, onAtlas, byArea);
+        return (maps, onAtlas, byArea, watchstoneSlots);
     }
 }

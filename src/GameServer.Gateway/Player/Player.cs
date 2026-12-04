@@ -856,6 +856,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Its corpse was consumed (a kill explosion, the Kitava tattoo, a Devour-supported killing blow) and its object
     // removed. Owned by the area's frame.
     public bool CorpseConsumed;
+    /// <summary>Area time when this ordinary hostile corpse will be retired (NaN when not scheduled).</summary>
+    public double CorpseExpiresAt = double.NaN;
     public int HitFireExplosionPercent;
     public bool CursedAtDeath;
     public bool? ShockedAtDeath, FrozenAtDeath;
