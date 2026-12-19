@@ -1930,7 +1930,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The tile and doodad hashes reported by the client in C→S 0x7d.</summary>
     public uint ClientTileHash { get; set; }
     public uint ClientDoodadHash { get; set; }
-    /// <summary>The worn pets by object id (SpawnPets), replaced when a Pet slot changes; StepPetFollow walks them.</summary>
+    /// <summary>Serializes worn pet refreshes across the asynchronous world writes.</summary>
+    public SemaphoreSlim PetSpawnGate { get; } = new(1, 1);
+    /// <summary>The worn pets by object id (SpawnPets); StepPetFollow walks them.</summary>
     public readonly Dictionary<uint, SpawnedPet> Pets = [];
     /// <summary>How map portals are turned around the vertical axis (degrees; Positioned rotation). Dev: /portal_rotation,
     /// which rebuilds the portals that already stand.</summary>
@@ -2515,6 +2517,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 /// keeps (+1 or −1) and where it was last sent.</summary>
 public sealed class SpawnedPet(WalkEstimator walk, int side)
 {
+    public uint MtxTypeHash { get; init; }
     public WalkEstimator Walk { get; } = walk;
     public int Side { get; } = side;
     public (int X, int Y)? Target { get; set; }

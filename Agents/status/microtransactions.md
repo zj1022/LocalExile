@@ -48,6 +48,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Pet walking applies entity speed modifiers to both the native movement stat and the arrival estimate;
   removing a modifier restores in-flight speed on the next tick.
   Equipped pets leave the old area with their owner and return if the transfer fails.
+  Overlapping pet refreshes keep the same object and walk for each unchanged slot.
   Docs: [23](../docs/protocol/23-microtransactions.md).
 
 ## Partly working

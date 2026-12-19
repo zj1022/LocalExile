@@ -813,35 +813,64 @@ public static class CosmeticsFeature
         }
     }
 
-    // The worn pets (Pet slots 18 and 19): one PetObject each beside the player, owned by it (PetAi). A pick removes the
-    // old ones first. StepPetFollow walks them after the player.
+    // Area entry, transfer rollback and a cosmetic pick can all request the same pets. Read the slots
+    // after the previous refresh finishes, including its last create and wake record.
     internal static async Task SpawnPets(Player player)
     {
-        foreach (uint id in TakePetIds(player))
+        await player.PetSpawnGate.WaitAsync();
+        try
+        {
+            if (!player.Closed && !player.LeavingArea) await RefreshPets(player);
+        }
+        finally { player.PetSpawnGate.Release(); }
+    }
+
+    static async Task RefreshPets(Player player)
+    {
+        Dictionary<int, uint> pending = [];
+        foreach (var worn in WornCosmetics(player))
+            if (worn.Slot is 18 or 19) pending[worn.Slot == 18 ? 1 : -1] = worn.MtxTypeHash;
+        List<uint> removed = [];
+        lock (player.Pets)
+        {
+            // Consume each matched slot once. Keeping its object also preserves the pet's walk and pickup target.
+            foreach (var (id, pet) in player.Pets)
+                if (pending.TryGetValue(pet.Side, out uint hash) && hash == pet.MtxTypeHash)
+                    pending.Remove(pet.Side);
+                else removed.Add(id);
+            foreach (uint id in removed) player.Pets.Remove(id);
+        }
+        foreach (uint id in removed)
             await global::Game.SendWorldRemoval(player, id, $"0x{InstanceProtocol.RemoveObjectId:x4} remove pet 0x{id:x}");
+        if (pending.Count == 0) return;
         double now = AreaTime(player);
         var (px, py) = player.Walk.Position(now);
-        foreach (var worn in WornCosmetics(player).Where(w => w.Slot is 18 or 19))
+        foreach (var (side, typeHash) in pending)
         {
-            if (player.Closed) break;
-            if (MtxEffects.Of(worn.MtxTypeHash) is not { PetType: { Length: > 0 } type } fx) continue;
+            if (player.Closed || player.LeavingArea) break;
+            if (MtxEffects.Of(typeHash) is not { PetType: { Length: > 0 } type } fx) continue;
             if (!PetObject.CanSerialize(fx.PetComponents, fx.PetStates is not null))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} pet {type}: components {string.Join(", ", fx.PetComponents ?? [])} not supported, not spawned");
                 continue;
             }
-            var (x, y) = PetSpot(player, (px, py), worn.Slot == 18 ? 1 : -1);
+            var (x, y) = PetSpot(player, (px, py), side);
             uint id = player.TakeObjectId();
             var pet = new PetObject(x, y, player.Id, fx.PetComponents, fx.PetStates);
             if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), pet.Blob()),
                 $"0x02bb create pet 0x{id:x} {type} at ({x}, {y})")) continue;
-            if (player.Closed) { RemoveDepartedPet(player, id); break; }
             // Pets use PetAi's 1000-expansion ClientPathfinder budget (0x141e50f90) instead of WalkEstimator's 200k-node fallback.
             var petWalk = new WalkEstimator(x, y, Math.Max(1, player.Walk.Speed), player.Layout.Walkable,
                 player.Layout.GridW > 0 ? player.Layout.GridW : 4096,
                 player.Layout.GridH > 0 ? player.Layout.GridH : 4096,
                 blockers: static () => [], size: 1, limit: ClientPathfinder.SearchLimit.Expansions1000);
-            lock (player.Pets) player.Pets[id] = new SpawnedPet(petWalk, worn.Slot == 18 ? 1 : -1);
+            bool departed;
+            lock (player.Pets)
+            {
+                departed = player.Closed || player.LeavingArea;
+                if (!departed) player.Pets[id] = new SpawnedPet(petWalk, side) { MtxTypeHash = typeHash };
+            }
+            if (departed) { RemoveDepartedPet(player, id); break; }
             await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 pet 0x{id:x} enters wake zone");
         }
     }
