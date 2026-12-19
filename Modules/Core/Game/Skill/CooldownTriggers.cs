@@ -550,11 +550,14 @@ public static partial class Game
         }
         // Self-buffs and Bladefall's righteous_blades already carry their visuals. The native
         // Bladefall toggle rejects a second activation. Sync the cooldown without a second action.
-        bool serverBuff = player.Connection.LockstepClient && (bladefall || resolution.Kind == TriggerPayloadKind.SelfBuff);
-        ticket.CommitNativeUse(player, skillId, synchronizeProgress: serverBuff);
+        // Autoexertion's General's Cry also runs on the server. Replaying it as an instant action
+        // can close the Lockstep client even when there are no corpses to summon from.
+        bool syncOnly = player.Connection.LockstepClient && (bladefall || resolution.Kind == TriggerPayloadKind.SelfBuff
+            || (warcry && IsGeneralsCryEffect(effect)));
+        ticket.CommitNativeUse(player, skillId, synchronizeProgress: syncOnly);
         if (frostblink) FinishFrostblinkCooldown(player, skillId, ticket, aim, instantAim);
         release?.Invoke();
-        if (!guard && !serverBuff)
+        if (!guard && !syncOnly)
         {
             var instant = InstanceProtocol.InstantAction(player.Id, skillId, instantAim.X, instantAim.Y,
                 targetObjectId: instantTarget == 0 ? null : instantTarget,
